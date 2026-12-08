@@ -1,15 +1,11 @@
-import asyncio
 import os
 import sys
 from pathlib import Path
 
 import pytest
-from fastapi import HTTPException
 from fastapi.testclient import TestClient
-from pydantic import ValidationError
 from sqlmodel import Session, SQLModel, create_engine
 from sqlalchemy.pool import StaticPool
-from starlette.requests import Request
 
 
 FASTAPI_DIR = Path(__file__).resolve().parents[1]
@@ -19,11 +15,9 @@ os.environ["ADMIN_USERNAME"] = "alice_http"
 
 from database import get_session  # noqa: E402
 from main import app  # noqa: E402
-from models import Prediction, PredictRequest, User  # noqa: E402
+from models import Prediction, User  # noqa: E402
 from rate_limit import limiter  # noqa: E402
-from routes.router import get_my_prediction  # noqa: E402
 from security import hash_password  # noqa: E402
-from security.oauth2 import oauth2_scheme  # noqa: E402
 
 
 @pytest.fixture
@@ -92,67 +86,36 @@ def alice_headers(client: TestClient) -> dict[str, str]:
     return {"Authorization": f"Bearer {response.json()['access_token']}"}
 
 
-@pytest.fixture
-def ownership_context():
-    engine = create_engine("sqlite://")
-    SQLModel.metadata.create_all(engine)
+def test_access_without_token_returns_401(api_client):
+    client, bruno_prediction_id = api_client
 
-    with Session(engine) as session:
-        alice = User(username="alice", hashed_password="not-used")
-        bruno = User(username="bruno", hashed_password="not-used")
-        session.add(alice)
-        session.add(bruno)
-        session.commit()
-        session.refresh(alice)
-        session.refresh(bruno)
+    response = client.get(f"/predictions/{bruno_prediction_id}")
 
-        prediction = Prediction(
-            text="Prediction do Bruno",
-            intent="reclamacao",
-            confidence=0.9,
-            owner_id=bruno.id,
-        )
-        session.add(prediction)
-        session.commit()
-        session.refresh(prediction)
-
-        yield session, alice, prediction.id
-
-    engine.dispose()
+    assert response.status_code == 401
+    assert response.headers["www-authenticate"] == "Bearer"
 
 
-def test_access_without_token_returns_401():
-    request = Request(
-        {
-            "type": "http",
-            "method": "GET",
-            "path": "/predictions/1",
-            "headers": [],
-        }
+def test_access_to_another_users_resource_returns_404(api_client):
+    client, bruno_prediction_id = api_client
+
+    response = client.get(
+        f"/predictions/{bruno_prediction_id}", headers=alice_headers(client)
     )
 
-    with pytest.raises(HTTPException) as exception:
-        asyncio.run(oauth2_scheme(request))
-
-    assert exception.value.status_code == 401
+    assert response.status_code == 404
 
 
-def test_access_to_another_users_resource_returns_404(ownership_context):
-    session, alice, bruno_prediction_id = ownership_context
+def test_extra_body_field_is_rejected(api_client):
+    client, _ = api_client
 
-    with pytest.raises(HTTPException) as exception:
-        get_my_prediction(bruno_prediction_id, session, alice)
+    response = client.post(
+        "/predict",
+        json={"text": "Preciso de ajuda", "extra_field": "não permitido"},
+        headers=alice_headers(client),
+    )
 
-    assert exception.value.status_code == 404
-
-
-def test_extra_body_field_is_rejected():
-    with pytest.raises(ValidationError) as exception:
-        PredictRequest.model_validate(
-            {"text": "Preciso de ajuda", "extra_field": "não permitido"}
-        )
-
-    assert exception.value.errors()[0]["type"] == "extra_forbidden"
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["type"] == "extra_forbidden"
 
 
 def test_valid_credentials_return_bearer_token(api_client):

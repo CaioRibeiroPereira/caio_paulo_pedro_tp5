@@ -1,0 +1,14 @@
+[
+  {
+    "user": "Fui cobrado duas vezes na minha fatura deste mês.",
+    "assistant": "Olá! Compreendi que você notou uma cobrança duplicada na sua fatura deste mês. \n\nComo a classificação da sua solicitação ainda está incerta,poderia me confirmar se você deseja solicitar o reembolso desse valor duplicado ou se precisa de ajuda com alguma outra questão relacionada à sua fatura?"
+  },
+  {
+    "user": "Também quero saber se consigo cancelar a renovação automática.",
+    "assistant": "Olá! Entendi que você deseja saber como cancelar a renovação automática da sua assinatura. \n\nComo a classificação da sua solicitação ainda está incerta, poderia confirmar se você gostaria de prosseguir com o cancelamento imediato do serviço ou se precisa de ajuda apenas com a configuração da renovação?"
+  },
+  {
+    "user": "Antes disso, meu aplicativo não abre desde a atualização. O que faço?",
+    "assistant": "Olá! Compreendi que você está enfrentando problemas para abrir o aplicativo após a última atualização.\n\nComo a classificação da sua solicitação ainda está incerta, poderia confirmar se você deseja receber orientações de suporte técnico para tentar resolver o problema de inicialização do app?"
+  }
+]

@@ -1,8 +1,14 @@
 # Agente de atendimento — OpenAI Agents SDK
 
-O agente usa `Agent`, `Runner.run` e uma ferramenta `@function_tool` para enviar cada
-solicitação do cliente ao endpoint JWT-protegido `POST /classify`. Uma
-`SQLiteSession` em memória mantém o contexto entre os três turnos da demonstração.
+O agente usa `Agent`, `Runner.run` e duas ferramentas `@function_tool`:
+
+- `classify_intent`: envia a solicitação do cliente ao endpoint JWT-protegido `POST /classify`.
+- `buscar_predicao`: consulta uma predição já registrada em `GET /predictions/{id}`, com
+  entrada validada por um modelo Pydantic (`BuscarPredicaoInput`).
+
+O histórico da conversa fica em uma `SQLiteSession` guardada no arquivo
+`agent/memoria_atendimento.db`, que sobrevive entre execuções do Python. O `build_agent`
+declara `tool_use_behavior="run_llm_again"` e `tool_choice="auto"`.
 
 ## Configuração
 
@@ -46,9 +52,23 @@ source .venv/bin/activate
 python -m agent.customer_support_agent
 ```
 
-O script executa três turnos usando a mesma sessão e salva a evidência em
-`agent/conversation_demo.json`. Execute novamente antes da entrega para atualizar a
-transcrição com uma conversa real.
+O script executa três turnos usando a mesma sessão, grava o histórico em
+`agent/memoria_atendimento.db` e salva a transcrição em `agent/conversation_demo.json`.
+
+Para reabrir a mesma sessão em outra execução (memória persistente):
+
+```bash
+python -m agent.customer_support_agent --mensagem "Qual era o problema da cobrança que eu te falei?"
+```
+
+Para consultar uma predição pelo agente e diretamente na API:
+
+```bash
+python -m agent.demo_busca_predicao
+```
+
+Demonstração do comportamento de `tool_use_behavior` e `tool_choice`: ver
+`agent/comportamento_tool_use.md`.
 
 ## Testes sem consumo da OpenAI API
 

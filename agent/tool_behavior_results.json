@@ -1,0 +1,32 @@
+[
+  {
+    "cenario": "run_llm_again (padrão), mensagem com pedido",
+    "chamadas_ao_modelo": 2,
+    "ferramentas_chamadas": [
+      "classify_intent"
+    ],
+    "saida_final": "Olá! Entendi que você percebeu uma cobrança em duplicidade na sua fatura deste mês. \n\nComo a classificação da sua solicitação ficou um pouco incerta, você poderia me confirmar se o seu objetivo é solicitar o reembolso dessa cobrança duplicada ou se precisa de algum outro tipo de ajuda com a sua conta?"
+  },
+  {
+    "cenario": "stop_on_first_tool, mensagem com pedido",
+    "chamadas_ao_modelo": 1,
+    "ferramentas_chamadas": [
+      "classify_intent"
+    ],
+    "saida_final": "{'intent': 'Cancellation request', 'probability': 0.2702}"
+  },
+  {
+    "cenario": "tool_choice automático, instruções neutras, mensagem sem pedido",
+    "chamadas_ao_modelo": 1,
+    "ferramentas_chamadas": [],
+    "saida_final": "Por nada! Até logo e tenha um excelente dia!"
+  },
+  {
+    "cenario": "tool_choice='classify_intent', instruções neutras, mensagem sem pedido",
+    "chamadas_ao_modelo": 2,
+    "ferramentas_chamadas": [
+      "classify_intent"
+    ],
+    "saida_final": "Até logo! Foi um prazer ajudar. Se precisar de mais alguma coisa, estou à disposição!"
+  }
+]

@@ -7,12 +7,15 @@ import asyncio
 import json
 import os
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 import httpx
+import requests
 from agents import (
     Agent,
+    ModelSettings,
     OpenAIChatCompletionsModel,
     Runner,
     SQLiteSession,
@@ -21,12 +24,15 @@ from agents import (
 )
 from dotenv import load_dotenv
 from openai import AsyncOpenAI
+from pydantic import BaseModel, ConfigDict, Field
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 load_dotenv(PROJECT_ROOT / ".env")
 
 GEMINI_OPENAI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
+DB_PADRAO = PROJECT_ROOT / "agent" / "memoria_atendimento.db"
+SESSAO_PADRAO = "atendimento_tp5"
 
 
 SYSTEM_PROMPT = """
@@ -166,8 +172,81 @@ async def classify_intent(text: str) -> dict[str, Any]:
     return await classify_text(text)
 
 
-def build_agent(settings: AgentSettings | None = None) -> Agent:
-    """Cria o Agent configurado com prompt, modelo e ferramenta de classificação."""
+class BuscarPredicaoInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    prediction_id: int = Field(
+        gt=0,
+        description="Identificador numérico de uma predição já registrada pelo usuário.",
+    )
+
+
+class PredicaoRegistrada(BaseModel):
+    id: int
+    text: str
+    intent: str
+    confidence: float
+    created_at: datetime
+
+
+def _buscar_predicao_sync(prediction_id: int, settings: AgentSettings) -> PredicaoRegistrada:
+    try:
+        with requests.Session() as session:
+            token = settings.api_token
+            if not token:
+                signin = session.post(
+                    f"{settings.api_url}/auth/signin",
+                    json={
+                        "username": settings.api_username,
+                        "password": settings.api_password,
+                    },
+                    timeout=settings.request_timeout,
+                )
+                if not signin.ok:
+                    raise ClassificationAPIError(
+                        f"Falha de autenticação na API (HTTP {signin.status_code})."
+                    )
+                token = signin.json().get("access_token")
+                if not token:
+                    raise ClassificationAPIError("A API não retornou um access_token válido.")
+
+            response = session.get(
+                f"{settings.api_url}/predictions/{prediction_id}",
+                headers={"Authorization": f"Bearer {token}"},
+                timeout=settings.request_timeout,
+            )
+    except requests.RequestException as exc:
+        raise ClassificationAPIError(
+            f"Não foi possível acessar {settings.api_url}/predictions."
+        ) from exc
+
+    if response.status_code == 404:
+        raise ClassificationAPIError("Predição não encontrada para o usuário autenticado.")
+    if not response.ok:
+        raise ClassificationAPIError(f"A consulta falhou (HTTP {response.status_code}).")
+    return PredicaoRegistrada.model_validate(response.json())
+
+
+@function_tool
+async def buscar_predicao(entrada: BuscarPredicaoInput) -> dict[str, Any]:
+    """Busca uma predição de intenção já registrada pelo usuário autenticado.
+
+    Args:
+        entrada: Identificador da predição a consultar.
+    """
+    predicao = await asyncio.to_thread(
+        _buscar_predicao_sync, entrada.prediction_id, AgentSettings.from_env()
+    )
+    return predicao.model_dump(mode="json")
+
+
+def build_agent(
+    settings: AgentSettings | None = None,
+    *,
+    tool_use_behavior: str = "run_llm_again",
+    tool_choice: str = "auto",
+) -> Agent:
+    """Cria o Agent configurado com prompt, modelo e ferramentas de atendimento."""
     current_settings = settings or AgentSettings.from_env()
 
     if not current_settings.gemini_api_key:
@@ -190,8 +269,25 @@ def build_agent(settings: AgentSettings | None = None) -> Agent:
         name="Agente de Atendimento ao Cliente",
         instructions=SYSTEM_PROMPT,
         model=gemini_model,
-        tools=[classify_intent],
+        tools=[classify_intent, buscar_predicao],
+        tool_use_behavior=tool_use_behavior,
+        model_settings=ModelSettings(tool_choice=tool_choice),
     )
+
+
+async def responder(
+    mensagem: str,
+    *,
+    session_id: str = SESSAO_PADRAO,
+    db_path: Path = DB_PADRAO,
+    settings: AgentSettings | None = None,
+) -> str:
+    agent = build_agent(settings)
+    session = SQLiteSession(session_id, db_path=db_path)
+    historico = await session.get_items()
+    print(f"Histórico carregado da sessão '{session_id}': {len(historico)} itens")
+    result = await Runner.run(agent, mensagem, session=session)
+    return str(result.final_output)
 
 
 async def run_demo(
@@ -199,13 +295,15 @@ async def run_demo(
     *,
     transcript_path: Path | None = None,
     settings: AgentSettings | None = None,
+    session_id: str = SESSAO_PADRAO,
+    db_path: Path = DB_PADRAO,
 ) -> list[dict[str, str]]:
     demo_messages = messages or DEMO_MESSAGES
     if len(demo_messages) < 3:
         raise ValueError("A demonstração deve conter pelo menos três turnos.")
 
     agent = build_agent(settings)
-    session = SQLiteSession("tp4_customer_support_demo")
+    session = SQLiteSession(session_id, db_path=db_path)
     transcript: list[dict[str, str]] = []
 
     for message in demo_messages:
@@ -228,13 +326,28 @@ async def run_demo(
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Executa a demonstração de três turnos do agente de atendimento."
+        description="Executa a demonstração de três turnos ou envia uma mensagem a uma sessão salva."
     )
     parser.add_argument(
         "--transcript",
         type=Path,
         default=PROJECT_ROOT / "agent" / "conversation_demo.json",
         help="Arquivo JSON no qual a conversa será registrada.",
+    )
+    parser.add_argument(
+        "--mensagem",
+        help="Envia somente esta mensagem à sessão informada, sem rodar a demonstração.",
+    )
+    parser.add_argument(
+        "--sessao",
+        default=SESSAO_PADRAO,
+        help="Identificador da sessão de memória persistente.",
+    )
+    parser.add_argument(
+        "--db",
+        type=Path,
+        default=DB_PADRAO,
+        help="Arquivo SQLite onde o histórico da sessão é guardado.",
     )
     return parser.parse_args()
 
@@ -247,7 +360,20 @@ def main() -> None:
             "GEMINI_API_KEY ou GEMINI_MODEL não configurados. "
             "Copie .env.example para .env e informe os dois valores."
         )
-    asyncio.run(run_demo(transcript_path=args.transcript, settings=settings))
+    if args.mensagem:
+        resposta = asyncio.run(
+            responder(args.mensagem, session_id=args.sessao, db_path=args.db, settings=settings)
+        )
+        print(f"Agente: {resposta}")
+        return
+    asyncio.run(
+        run_demo(
+            transcript_path=args.transcript,
+            settings=settings,
+            session_id=args.sessao,
+            db_path=args.db,
+        )
+    )
 
 
 if __name__ == "__main__":
