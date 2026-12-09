@@ -120,3 +120,41 @@ próximo do acaso, uma limitação documentada do dataset.
 O melhor pipeline completo (TF-IDF + Regressão Logística) está serializado em
 `fastapi/ml/intent_classifier.joblib` e é consumido pelo endpoint autenticado
 `POST /classify`.
+
+# TP5 — Agente de atendimento ao cliente
+
+## O que foi feito
+
+- **`classify_intent`** (`@function_tool`): classifica o texto via `POST /classify`.
+- **`buscar_predicao`** (`@function_tool`): busca uma predição via `GET /predictions/{id}`, com entrada Pydantic (`BuscarPredicaoInput`).
+- **Configuração:** `build_agent()` declara `tool_use_behavior="run_llm_again"` e `tool_choice="auto"`.
+- **Memória persistente:** histórico em `agent/memoria_atendimento.db` (`SQLiteSession`), mantido entre execuções.
+
+## Execução
+
+Com a API rodando em `fastapi/` (`uvicorn main:app`), a partir da raiz:
+
+```bash
+python -m agent.customer_support_agent                   # demo de 3 turnos
+python -m agent.customer_support_agent --mensagem "..."  # reabre a sessão salva
+python -m agent.demo_busca_predicao                      # busca de predição
+python -m agent.tool_behavior_demo                       # stop_on_first_tool e tool_choice
+```
+
+O `.env` precisa de `GEMINI_API_KEY`, `GEMINI_MODEL`, `AGENT_API_URL`, `AGENT_API_USERNAME` e `AGENT_API_PASSWORD`.
+
+## Testes
+
+```bash
+python -m pytest agent/ -v
+```
+
+## Evidências
+
+- `agent/conversa_sessao_tp5.json`
+- `agent/tool_behavior_results.json`
+- `agent/comportamento_tool_use.md`
+
+## Pendências
+
+- Ataques (SQLmap, NoSQL/GraphQL, XSS, Arjun, WAF) e `pentest/relatorio-final.md`: não feitos.
